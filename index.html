@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TaskFlow — Smart uppgiftshantering</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <!-- Huvud-CSS -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- ========== HUVUDCONTAINER ========== -->
+    <div class="app-container">
+
+        <!-- VÄNSTER SIDOPANEL -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <i class="fa-solid fa-bolt"></i>
+                    <span>TaskFlow</span>
+                </div>
+                <button class="sidebar-toggle" id="sidebarToggle" aria-label="Stäng meny">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" data-view="today">
+                    <i class="fa-solid fa-calendar-day"></i>
+                    <span>Idag</span>
+                    <span class="badge" id="badgeToday">0</span>
+                </a>
+                <a href="#" class="nav-item" data-view="upcoming">
+                    <i class="fa-solid fa-calendar-alt"></i>
+                    <span>Kommande</span>
+                    <span class="badge" id="badgeUpcoming">0</span>
+                </a>
+                <a href="#" class="nav-item" data-view="overdue">
+                    <i class="fa-solid fa-exclamation-triangle"></i>
+                    <span>Försenade</span>
+                    <span class="badge badge-danger" id="badgeOverdue">0</span>
+                </a>
+                <a href="#" class="nav-item" data-view="all">
+                    <i class="fa-solid fa-list-check"></i>
+                    <span>Alla</span>
+                </a>
+                <a href="#" class="nav-item" data-view="completed">
+                    <i class="fa-solid fa-circle-check"></i>
+                    <span>Avklarade</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sync-status" id="syncStatus">
+                    <i class="fa-solid fa-cloud"></i>
+                    <span>Ansluten</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- HUVUDINNEHÅLL -->
+        <main class="main-content">
+            <!-- HEADER -->
+            <header class="main-header">
+                <button class="menu-btn" id="menuBtn" aria-label="Öppna meny">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+
+                <div class="header-center">
+                    <h1 class="view-title" id="viewTitle">Dagens uppgifter</h1>
+                    <p class="view-date" id="viewDate"></p>
+                </div>
+
+                <div class="header-actions">
+                    <button class="btn-icon" id="btnSearch" title="Sök">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                    </button>
+                    <button class="btn-primary" id="btnNewTask">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>Ny uppgift</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- SÖKFÄLT (dolt som standard) -->
+            <div class="search-bar" id="searchBar" style="display:none;">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="searchInput" placeholder="Sök uppgifter...">
+                <button class="btn-close-search" id="btnCloseSearch">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- DAGENS FRAMSTEGSRAD -->
+            <section class="progress-section" id="progressSection">
+                <div class="progress-card">
+                    <div class="progress-info">
+                        <div class="progress-stats">
+                            <span class="progress-label">Dagens framsteg</span>
+                            <span class="progress-percentage" id="progressPercentage">0%</span>
+                        </div>
+                        <span class="progress-detail" id="progressDetail">0 av 0 uppgifter</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar" id="progressBar" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- UPPGIFTSSEKTIONER -->
+            <section class="tasks-sections" id="tasksSections">
+                <!-- Kritiska -->
+                <div class="task-group critical-group" id="criticalGroup">
+                    <h2 class="group-title">
+                        <i class="fa-solid fa-fire"></i> Kritiska
+                    </h2>
+                    <div class="task-list" id="criticalTasks"></div>
+                </div>
+
+                <!-- Rekommenderade idag -->
+                <div class="task-group recommended-group" id="recommendedGroup">
+                    <h2 class="group-title">
+                        <i class="fa-solid fa-star"></i> Rekommenderade idag
+                    </h2>
+                    <div class="task-list" id="recommendedTasks"></div>
+                </div>
+
+                <!-- Kan skjutas upp -->
+                <div class="task-group postpone-group" id="postponeGroup">
+                    <h2 class="group-title">
+                        <i class="fa-solid fa-clock"></i> Kan skjutas upp
+                    </h2>
+                    <div class="task-list" id="postponeTasks"></div>
+                </div>
+
+                <!-- Avklarade idag -->
+                <div class="task-group completed-group" id="completedGroup">
+                    <h2 class="group-title">
+                        <i class="fa-solid fa-check-double"></i> Avklarade idag
+                    </h2>
+                    <div class="task-list" id="completedTodayTasks"></div>
+                </div>
+            </section>
+
+            <!-- TOMT TILLSTÅND -->
+            <div class="empty-state" id="emptyState" style="display:none;">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <h3>Inga uppgifter</h3>
+                <p>Skapa din första uppgift så organiserar AI:n dem automatiskt!</p>
+            </div>
+
+            <!-- LADDINDIKATOR -->
+            <div class="loading-spinner" id="loadingSpinner">
+                <i class="fa-solid fa-spinner fa-spin"></i>
+                <span>Laddar uppgifter...</span>
+            </div>
+        </main>
+
+        <!-- STATISTIKPANEL (höger, desktop) -->
+        <aside class="stats-panel" id="statsPanel">
+            <h3>Statistik</h3>
+            <div class="stat-item">
+                <span class="stat-label">Totalt antal</span>
+                <span class="stat-value" id="statTotal">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Avklarade</span>
+                <span class="stat-value text-success" id="statCompleted">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Försenade</span>
+                <span class="stat-value text-danger" id="statOverdue">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Effektivitet</span>
+                <span class="stat-value text-primary" id="statEfficiency">0%</span>
+            </div>
+            <div class="stat-divider"></div>
+            <h4>Efter prioritet</h4>
+            <div class="stat-item">
+                <span class="stat-label priority-dot alta"></span>
+                <span class="stat-value" id="statHigh">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label priority-dot media"></span>
+                <span class="stat-value" id="statMedium">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label priority-dot baja"></span>
+                <span class="stat-value" id="statLow">0</span>
+            </div>
+        </aside>
+    </div>
+
+    <!-- ========== MODAL: NY/REDIGERA UPPGIFT ========== -->
+    <div class="modal-overlay" id="modalOverlay">
+        <div class="modal" id="taskModal">
+            <div class="modal-header">
+                <h2 id="modalTitle">Ny uppgift</h2>
+                <button class="btn-close-modal" id="btnCloseModal">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="taskForm" novalidate>
+                <input type="hidden" id="taskId" value="">
+
+                <div class="form-group">
+                    <label for="taskTitle">Titel *</label>
+                    <input type="text" id="taskTitle" placeholder="Vad behöver du göra?" required maxlength="200">
+                </div>
+
+                <div class="form-group">
+                    <label for="taskDescription">Beskrivning</label>
+                    <textarea id="taskDescription" rows="3" placeholder="Valfria detaljer..." maxlength="500"></textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="taskPriority">Prioritet</label>
+                        <select id="taskPriority">
+                            <option value="baja">🟢 Låg</option>
+                            <option value="media" selected>🟡 Mellan</option>
+                            <option value="alta">🔴 Hög</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="taskCategory">Kategori</label>
+                        <select id="taskCategory">
+                            <option value="personal">👤 Personligt</option>
+                            <option value="trabajo">💼 Arbete</option>
+                            <option value="estudio">📚 Studier</option>
+                            <option value="salud">❤️ Hälsa</option>
+                            <option value="finanzas">💰 Ekonomi</option>
+                            <option value="otro">📌 Övrigt</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="taskDueDate">Slutdatum *</label>
+                        <input type="date" id="taskDueDate" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="taskDueTime">Tid (valfritt)</label>
+                        <input type="time" id="taskDueTime">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="taskRecurrence">Upprepning</label>
+                        <select id="taskRecurrence">
+                            <option value="none">Ingen upprepning</option>
+                            <option value="diaria">🔄 Daglig</option>
+                            <option value="semanal">📅 Veckovis</option>
+                            <option value="mensual">🗓️ Månadsvis</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="taskEstimatedTime">Beräknad tid (min)</label>
+                        <input type="number" id="taskEstimatedTime" min="5" max="480" value="30" step="5">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="taskTags">Taggar (komma-separerade)</label>
+                    <input type="text" id="taskTags" placeholder="t.ex. viktigt, snabbt, projektX">
+                </div>
+
+                <div class="form-actions">
+                    <button type="button" class="btn-secondary" id="btnCancelTask">Avbryt</button>
+                    <button type="submit" class="btn-primary" id="btnSaveTask">
+                        <i class="fa-solid fa-save"></i> Spara uppgift
+                    </button>
+                </div>
+            </form>
+            <!-- Radera-knapp (endast vid redigering) -->
+            <div class="modal-delete" id="modalDeleteSection" style="display:none;">
+                <button class="btn-danger" id="btnDeleteTask">
+                    <i class="fa-solid fa-trash"></i> Radera uppgift
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== TOAST / NOTIFIERING ========== -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- ========== SKRIPT ========== -->
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getDatabase, ref, set, get, update, remove, onValue, off } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+        window.FirebaseModules = { initializeApp, getDatabase, ref, set, get, update, remove, onValue, off };
+    </script>
+
+    <script src="js/firebase-config.js"></script>
+    <script src="js/utils.js"></script>
+    <script src="js/tasks.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
