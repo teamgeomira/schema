@@ -1,28 +1,19 @@
 /**
  * ui.js
- * Rendering av användargränssnittet och DOM-manipulation.
- * Helt separerad från affärslogiken.
+ * Rendering och DOM-hantering.
  */
 
-// ==================== DOM-REFERENSER ====================
 const DOM = {
-    // Sidopanel
     sidebar: document.getElementById('sidebar'),
     navItems: document.querySelectorAll('.nav-item'),
     badgeToday: document.getElementById('badgeToday'),
     badgeUpcoming: document.getElementById('badgeUpcoming'),
     badgeOverdue: document.getElementById('badgeOverdue'),
-
-    // Header
     viewTitle: document.getElementById('viewTitle'),
     viewDate: document.getElementById('viewDate'),
-
-    // Framsteg
     progressBar: document.getElementById('progressBar'),
     progressPercentage: document.getElementById('progressPercentage'),
     progressDetail: document.getElementById('progressDetail'),
-
-    // Uppgiftssektioner
     criticalGroup: document.getElementById('criticalGroup'),
     recommendedGroup: document.getElementById('recommendedGroup'),
     postponeGroup: document.getElementById('postponeGroup'),
@@ -33,12 +24,8 @@ const DOM = {
     completedTodayTasks: document.getElementById('completedTodayTasks'),
     emptyState: document.getElementById('emptyState'),
     loadingSpinner: document.getElementById('loadingSpinner'),
-
-    // Sök
     searchBar: document.getElementById('searchBar'),
     searchInput: document.getElementById('searchInput'),
-
-    // Statistik
     statTotal: document.getElementById('statTotal'),
     statCompleted: document.getElementById('statCompleted'),
     statOverdue: document.getElementById('statOverdue'),
@@ -46,10 +33,7 @@ const DOM = {
     statHigh: document.getElementById('statHigh'),
     statMedium: document.getElementById('statMedium'),
     statLow: document.getElementById('statLow'),
-
-    // Modal
     modalOverlay: document.getElementById('modalOverlay'),
-    taskModal: document.getElementById('taskModal'),
     modalTitle: document.getElementById('modalTitle'),
     taskForm: document.getElementById('taskForm'),
     taskId: document.getElementById('taskId'),
@@ -61,236 +45,36 @@ const DOM = {
     taskDueTime: document.getElementById('taskDueTime'),
     taskRecurrence: document.getElementById('taskRecurrence'),
     taskEstimatedTime: document.getElementById('taskEstimatedTime'),
+    taskAlarm: document.getElementById('taskAlarm'),
     taskTags: document.getElementById('taskTags'),
     modalDeleteSection: document.getElementById('modalDeleteSection'),
     btnDeleteTask: document.getElementById('btnDeleteTask'),
-
-    // Toast
     toastContainer: document.getElementById('toastContainer'),
-    syncStatus: document.getElementById('syncStatus')
+    alertPopupOverlay: document.getElementById('alertPopupOverlay')
 };
 
-// ==================== VY-TITLAR ====================
 const VIEW_TITLES = {
-    today: 'Dagens uppgifter',
-    upcoming: 'Kommande uppgifter',
-    overdue: 'Försenade uppgifter',
-    all: 'Alla uppgifter',
-    completed: 'Avklarade uppgifter'
+    today: 'Dagens uppgifter', upcoming: 'Kommande', overdue: 'Försenade',
+    all: 'Alla uppgifter', completed: 'Avklarade'
 };
 
-// ==================== HUVUDRENDERING ====================
-
-/**
- * Renderar hela gränssnittet baserat på aktuellt tillstånd.
- */
 function renderUI(state) {
     const tasks = getProcessedTasks();
     const view = state.currentView;
     const stats = getStatistics();
 
-    // Uppdatera aktiv vy i sidopanelen
-    updateActiveNav(view);
-
-    // Uppdatera titel
+    document.querySelectorAll('.nav-item').forEach(i => i.classList.toggle('active', i.dataset.view === view));
     DOM.viewTitle.textContent = VIEW_TITLES[view] || 'Uppgifter';
     DOM.viewDate.textContent = formatDateFull(getTodayDate());
 
-    // Uppdatera badges
-    updateBadges(tasks);
+    DOM.badgeToday.textContent = tasks.filter(t => t.dueDate === getTodayDate() && !t.completed).length;
+    DOM.badgeUpcoming.textContent = tasks.filter(t => t.dueDate > getTodayDate() && !t.completed).length;
+    DOM.badgeOverdue.textContent = tasks.filter(t => isOverdue(t.dueDate) && !t.completed).length;
 
-    // Uppdatera framsteg
-    updateProgress(stats);
+    DOM.progressBar.style.width = stats.todayTotal ? Math.round((stats.todayCompleted/stats.todayTotal)*100) + '%' : '0%';
+    DOM.progressPercentage.textContent = stats.todayTotal ? Math.round((stats.todayCompleted/stats.todayTotal)*100) + '%' : '0%';
+    DOM.progressDetail.textContent = `${stats.todayCompleted} av ${stats.todayTotal} uppgifter`;
 
-    // Uppdatera statistikpanel
-    updateStatsPanel(stats);
-
-    // Rendera innehåll enligt vy
-    if (view === 'today') {
-        renderTodayView(tasks);
-    } else {
-        renderListView(tasks, view);
-    }
-
-    // Visa/dölj tomt tillstånd och laddindikator
-    DOM.loadingSpinner.style.display = state.isLoading ? 'flex' : 'none';
-}
-
-/**
- * Renderar dagens vy med intelligent klassificering.
- */
-function renderTodayView(tasks) {
-    const classified = classifyTasks(tasks);
-
-    // Visa grupper
-    DOM.criticalGroup.style.display = classified.critical.length > 0 ? 'block' : 'none';
-    DOM.recommendedGroup.style.display = classified.recommended.length > 0 ? 'block' : 'none';
-    DOM.postponeGroup.style.display = classified.postpone.length > 0 ? 'block' : 'none';
-    DOM.completedGroup.style.display = classified.completedToday.length > 0 ? 'block' : 'none';
-
-    // Rendera listor
-    DOM.criticalTasks.innerHTML = renderTaskCards(classified.critical);
-    DOM.recommendedTasks.innerHTML = renderTaskCards(classified.recommended);
-    DOM.postponeTasks.innerHTML = renderTaskCards(classified.postpone);
-    DOM.completedTodayTasks.innerHTML = renderTaskCards(classified.completedToday);
-
-    // Tomt tillstånd
-    const hasAnyTasks = classified.critical.length + classified.recommended.length +
-                        classified.postpone.length + classified.completedToday.length > 0;
-    DOM.emptyState.style.display = hasAnyTasks && !TaskState.isLoading ? 'none' : 'flex';
-}
-
-/**
- * Renderar listvyer (kommande, försenade, alla, avklarade).
- */
-function renderListView(tasks, view) {
-    // Dölj klassificeringsgrupper
-    DOM.criticalGroup.style.display = 'none';
-    DOM.recommendedGroup.style.display = 'none';
-    DOM.postponeGroup.style.display = 'none';
-    DOM.completedGroup.style.display = 'none';
-
-    const filteredTasks = getTasksForView(tasks, view);
-
-    // Visa i generisk grupp
-    DOM.recommendedGroup.style.display = 'block';
-    DOM.recommendedGroup.querySelector('.group-title').innerHTML =
-        `<i class="fa-solid fa-list"></i> ${VIEW_TITLES[view]}`;
-    DOM.recommendedTasks.innerHTML = renderTaskCards(filteredTasks);
-
-    DOM.emptyState.style.display = filteredTasks.length === 0 && !TaskState.isLoading ? 'flex' : 'none';
-}
-
-/**
- * Genererar HTML för uppgiftskorten.
- */
-function renderTaskCards(tasks) {
-    if (!tasks || tasks.length === 0) return '';
-
-    return tasks.map(task => {
-        const isChecked = task.completed ? 'checked' : '';
-        const completedClass = task.completed ? 'completed' : '';
-        const overdueClass = isOverdue(task.dueDate) && !task.completed ? 'overdue' : '';
-
-        const priorityBadge = `
-            <span class="priority-badge priority-${task.priority}">
-                ${task.priority === 'alta' ? 'HÖG' : task.priority === 'media' ? 'MELLAN' : 'LÅG'}
-            </span>
-        `;
-
-        const tagsHTML = (task.tags || []).map(tag =>
-            `<span class="tag-chip">#${tag}</span>`
-        ).join('');
-
-        const dueDateFormatted = formatDate(task.dueDate);
-        const isOverdueFlag = isOverdue(task.dueDate) && !task.completed;
-        const dueDateHTML = `
-            <span class="task-meta-item ${isOverdueFlag ? 'overdue-badge' : ''}">
-                <i class="fa-solid ${isOverdueFlag ? 'fa-exclamation-circle' : 'fa-calendar'}"></i>
-                ${dueDateFormatted}
-                ${isOverdueFlag ? ' (FÖRSENAD)' : ''}
-            </span>
-        `;
-
-        const timeHTML = task.dueTime ? `
-            <span class="task-meta-item">
-                <i class="fa-solid fa-clock"></i> ${task.dueTime}
-            </span>
-        ` : '';
-
-        const recurrenceHTML = task.recurrence && task.recurrence !== 'none' ? `
-            <span class="task-meta-item recurrence-icon">
-                <i class="fa-solid fa-rotate"></i> ${task.recurrence === 'diaria' ? 'daglig' : task.recurrence === 'semanal' ? 'veckovis' : 'månadsvis'}
-            </span>
-        ` : '';
-
-        const categoryIcons = {
-            personal: '👤',
-            trabajo: '💼',
-            estudio: '📚',
-            salud: '❤️',
-            finanzas: '💰',
-            otro: '📌'
-        };
-
-        const scoreHTML = task._score !== undefined && task._score >= 0 ? `
-            <span class="task-score" title="Prioritetspoäng">
-                ⚡${task._score}
-            </span>
-        ` : '';
-
-        return `
-            <div class="task-card ${completedClass} ${overdueClass}" data-task-id="${task.taskId}">
-                <div class="task-checkbox ${isChecked}"
-                     onclick="event.stopPropagation(); window.toggleTaskCompletion('${task.taskId}')"
-                     title="${task.completed ? 'Avmarkera' : 'Slutför'}">
-                </div>
-                <div class="task-content" onclick="openEditModal('${task.taskId}')">
-                    <div class="task-title">${escapeHTML(task.title)}</div>
-                    <div class="task-meta">
-                        ${priorityBadge}
-                        ${dueDateHTML}
-                        ${timeHTML}
-                        ${recurrenceHTML}
-                        ${task.estimatedTime ? `<span class="task-meta-item"><i class="fa-solid fa-hourglass-half"></i> ${task.estimatedTime}min</span>` : ''}
-                        ${task.category ? `<span class="task-meta-item category-icon">${categoryIcons[task.category] || '📌'} ${task.category}</span>` : ''}
-                        ${tagsHTML}
-                        ${scoreHTML}
-                    </div>
-                </div>
-                <div class="task-actions-inline">
-                    <button class="btn-edit" onclick="event.stopPropagation(); openEditModal('${task.taskId}')" title="Redigera">
-                        <i class="fa-solid fa-pen-to-square"></i>
-                    </button>
-                    <button class="btn-delete" onclick="event.stopPropagation(); confirmDeleteTask('${task.taskId}')" title="Radera">
-                        <i class="fa-solid fa-trash"></i>
-                    </button>
-                </div>
-            </div>
-        `;
-    }).join('');
-}
-
-// ==================== UI-UPPDATERINGAR ====================
-
-function updateActiveNav(view) {
-    DOM.navItems.forEach(item => {
-        item.classList.toggle('active', item.dataset.view === view);
-    });
-}
-
-function updateBadges(tasks) {
-    const today = getTodayDate();
-    const todayCount = tasks.filter(t => t.dueDate === today && !t.completed).length;
-    const upcomingCount = tasks.filter(t => t.dueDate > today && !t.completed).length;
-    const overdueCount = tasks.filter(t => isOverdue(t.dueDate) && !t.completed).length;
-
-    DOM.badgeToday.textContent = todayCount;
-    DOM.badgeUpcoming.textContent = upcomingCount;
-    DOM.badgeOverdue.textContent = overdueCount;
-}
-
-function updateProgress(stats) {
-    const { todayTotal, todayCompleted } = stats;
-    const percentage = todayTotal > 0 ? Math.round((todayCompleted / todayTotal) * 100) : 0;
-
-    DOM.progressBar.style.width = percentage + '%';
-    DOM.progressPercentage.textContent = percentage + '%';
-    DOM.progressDetail.textContent = `${todayCompleted} av ${todayTotal} uppgifter`;
-
-    // Ändra färg baserat på framsteg
-    if (percentage >= 80) {
-        DOM.progressPercentage.style.color = 'var(--accent-green)';
-    } else if (percentage >= 40) {
-        DOM.progressPercentage.style.color = 'var(--accent-yellow)';
-    } else if (todayTotal > 0) {
-        DOM.progressPercentage.style.color = 'var(--accent-orange)';
-    } else {
-        DOM.progressPercentage.style.color = 'var(--text-muted)';
-    }
-}
-
-function updateStatsPanel(stats) {
     DOM.statTotal.textContent = stats.total;
     DOM.statCompleted.textContent = stats.completed;
     DOM.statOverdue.textContent = stats.overdue;
@@ -298,9 +82,64 @@ function updateStatsPanel(stats) {
     DOM.statHigh.textContent = stats.high;
     DOM.statMedium.textContent = stats.medium;
     DOM.statLow.textContent = stats.low;
+
+    if (view === 'today') renderTodayView(tasks);
+    else renderListView(tasks, view);
+
+    DOM.loadingSpinner.style.display = state.isLoading ? 'flex' : 'none';
 }
 
-// ==================== MODAL ====================
+function renderTodayView(tasks) {
+    const c = classifyTasks(tasks);
+    DOM.criticalGroup.style.display = c.critical.length ? 'block':'none';
+    DOM.recommendedGroup.style.display = c.recommended.length ? 'block':'none';
+    DOM.postponeGroup.style.display = c.postpone.length ? 'block':'none';
+    DOM.completedGroup.style.display = c.completedToday.length ? 'block':'none';
+    DOM.criticalTasks.innerHTML = renderCards(c.critical);
+    DOM.recommendedTasks.innerHTML = renderCards(c.recommended);
+    DOM.postponeTasks.innerHTML = renderCards(c.postpone);
+    DOM.completedTodayTasks.innerHTML = renderCards(c.completedToday);
+    const any = c.critical.length + c.recommended.length + c.postpone.length + c.completedToday.length > 0;
+    DOM.emptyState.style.display = (!any && !TaskState.isLoading) ? 'flex' : 'none';
+}
+
+function renderListView(tasks, view) {
+    DOM.criticalGroup.style.display = DOM.recommendedGroup.style.display = DOM.postponeGroup.style.display = DOM.completedGroup.style.display = 'none';
+    DOM.recommendedGroup.style.display = 'block';
+    DOM.recommendedGroup.querySelector('.group-title').innerHTML = `<i class="fa-solid fa-list"></i> ${VIEW_TITLES[view]}`;
+    const filtered = getTasksForView(tasks, view);
+    DOM.recommendedTasks.innerHTML = renderCards(filtered);
+    DOM.emptyState.style.display = (filtered.length === 0 && !TaskState.isLoading) ? 'flex' : 'none';
+}
+
+function renderCards(tasks) {
+    return tasks.map(t => {
+        const checked = t.completed ? 'checked' : '';
+        const compClass = t.completed ? 'completed' : '';
+        const overdue = isOverdue(t.dueDate) && !t.completed;
+        const alarmHTML = t.alarmMinutes && t.alarmMinutes !== 'none' ? `<span class="task-meta-item alarm-indicator"><i class="fa-solid fa-bell"></i> ${t.alarmMinutes}min</span>` : '';
+        return `
+        <div class="task-card ${compClass}" data-task-id="${t.taskId}">
+            <div class="task-checkbox ${checked}" onclick="event.stopPropagation(); window.toggleTaskCompletion('${t.taskId}')"></div>
+            <div class="task-content" onclick="openEditModal('${t.taskId}')">
+                <div class="task-title">${escapeHTML(t.title)}</div>
+                <div class="task-meta">
+                    <span class="priority-badge priority-${t.priority}">${t.priority==='alta'?'HÖG':t.priority==='media'?'MELLAN':'LÅG'}</span>
+                    <span class="task-meta-item ${overdue?'overdue-badge':''}"><i class="fa-solid ${overdue?'fa-exclamation-circle':'fa-calendar'}"></i> ${formatDate(t.dueDate)} ${overdue?'(FÖRSENAD)':''}</span>
+                    ${t.dueTime ? `<span class="task-meta-item"><i class="fa-solid fa-clock"></i> ${t.dueTime}</span>` : ''}
+                    ${alarmHTML}
+                    ${t.estimatedTime ? `<span class="task-meta-item"><i class="fa-solid fa-hourglass-half"></i> ${t.estimatedTime}min</span>` : ''}
+                    ${(t.tags||[]).map(tg => `<span class="tag-chip">#${tg}</span>`).join('')}
+                    ${t._score !== undefined ? `<span class="task-score">⚡${t._score}</span>` : ''}
+                </div>
+            </div>
+            <div class="task-actions-inline">
+                <button class="btn-edit" onclick="event.stopPropagation(); openEditModal('${t.taskId}')"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="btn-delete" onclick="event.stopPropagation(); confirmDeleteTask('${t.taskId}')"><i class="fa-solid fa-trash"></i></button>
+            </div>
+        </div>`;
+    }).join('');
+}
 
 function openNewTaskModal() {
     DOM.modalTitle.textContent = 'Ny uppgift';
@@ -312,26 +151,27 @@ function openNewTaskModal() {
     DOM.taskPriority.value = 'media';
     DOM.taskRecurrence.value = 'none';
     DOM.taskCategory.value = 'personal';
+    DOM.taskAlarm.value = '15';
     DOM.modalDeleteSection.style.display = 'none';
     DOM.modalOverlay.classList.add('active');
     DOM.taskTitle.focus();
 }
 
 function openEditModal(taskId) {
-    const task = TaskState.tasks.find(t => t.taskId === taskId);
-    if (!task) return;
-
+    const t = TaskState.tasks.find(x => x.taskId === taskId);
+    if (!t) return;
     DOM.modalTitle.textContent = 'Redigera uppgift';
-    DOM.taskId.value = task.taskId;
-    DOM.taskTitle.value = task.title || '';
-    DOM.taskDescription.value = task.description || '';
-    DOM.taskPriority.value = task.priority || 'media';
-    DOM.taskCategory.value = task.category || 'personal';
-    DOM.taskDueDate.value = task.dueDate || getTodayDate();
-    DOM.taskDueTime.value = task.dueTime || '';
-    DOM.taskRecurrence.value = task.recurrence || 'none';
-    DOM.taskEstimatedTime.value = task.estimatedTime || 30;
-    DOM.taskTags.value = (task.tags || []).join(', ');
+    DOM.taskId.value = t.taskId;
+    DOM.taskTitle.value = t.title || '';
+    DOM.taskDescription.value = t.description || '';
+    DOM.taskPriority.value = t.priority || 'media';
+    DOM.taskCategory.value = t.category || 'personal';
+    DOM.taskDueDate.value = t.dueDate || getTodayDate();
+    DOM.taskDueTime.value = t.dueTime || '';
+    DOM.taskRecurrence.value = t.recurrence || 'none';
+    DOM.taskEstimatedTime.value = t.estimatedTime || 30;
+    DOM.taskAlarm.value = t.alarmMinutes || 'none';
+    DOM.taskTags.value = (t.tags || []).join(', ');
     DOM.modalDeleteSection.style.display = 'flex';
     DOM.modalOverlay.classList.add('active');
     DOM.taskTitle.focus();
@@ -346,8 +186,7 @@ function closeModal() {
 
 async function handleFormSubmit(e) {
     e.preventDefault();
-
-    const taskData = {
+    const data = {
         title: DOM.taskTitle.value.trim(),
         description: DOM.taskDescription.value.trim(),
         priority: DOM.taskPriority.value,
@@ -356,80 +195,44 @@ async function handleFormSubmit(e) {
         dueTime: DOM.taskDueTime.value || null,
         recurrence: DOM.taskRecurrence.value,
         estimatedTime: parseInt(DOM.taskEstimatedTime.value) || 30,
+        alarmMinutes: DOM.taskAlarm.value,
         tagsInput: DOM.taskTags.value
     };
-
-    if (!taskData.title || !taskData.dueDate) {
-        showToast('Vänligen fyll i titel och slutdatum.', 'error');
-        return;
+    if (!data.title || !data.dueDate) {
+        showToast('Titel och datum krävs', 'error'); return;
     }
-
     const taskId = DOM.taskId.value;
-
-    try {
-        if (taskId) {
-            // Redigera
-            const updates = { ...taskData };
-            delete updates.tagsInput;
-            updates.tags = parseTags(taskData.tagsInput);
-            await updateTask(taskId, updates);
-            showToast('Uppgiften har uppdaterats', 'success');
-        } else {
-            // Skapa
-            await addTask(taskData);
-            showToast('Uppgiften har skapats', 'success');
-        }
-        closeModal();
-    } catch (error) {
-        showToast('Kunde inte spara uppgiften: ' + error.message, 'error');
+    if (taskId) {
+        const updates = { ...data }; delete updates.tagsInput; updates.tags = parseTags(data.tagsInput);
+        await updateTask(taskId, updates);
+        showToast('Uppgift uppdaterad', 'success');
+    } else {
+        await addTask(data);
+        showToast('Uppgift skapad', 'success');
     }
+    closeModal();
 }
 
 async function confirmDeleteTask(taskId) {
-    const task = TaskState.tasks.find(t => t.taskId === taskId);
-    if (!task) return;
-
-    if (confirm(`Vill du radera uppgiften "${task.title}"? Det går inte att ångra.`)) {
+    const t = TaskState.tasks.find(x => x.taskId === taskId);
+    if (!t) return;
+    if (confirm(`Radera "${t.title}"?`)) {
         await deleteTask(taskId);
         closeModal();
-        showToast('Uppgiften har raderats', 'info');
+        showToast('Uppgift raderad', 'info');
     }
 }
 
-// ==================== TOAST ====================
-function showToast(message, type = 'info') {
+function showToast(msg, type='info') {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-
-    const icons = {
-        success: 'fa-circle-check',
-        error: 'fa-circle-exclamation',
-        info: 'fa-circle-info'
-    };
-
-    toast.innerHTML = `
-        <i class="fa-solid ${icons[type] || icons.info}"></i>
-        <span>${message}</span>
-    `;
-
+    toast.innerHTML = `<i class="fa-solid ${type==='success'?'fa-circle-check':type==='error'?'fa-circle-exclamation':'fa-circle-info'}"></i> ${msg}`;
     DOM.toastContainer.appendChild(toast);
-
-    // Ta bort efter animation
-    setTimeout(() => {
-        if (toast.parentNode) {
-            toast.remove();
-        }
-    }, 3200);
+    setTimeout(() => toast.remove(), 3000);
 }
 
-// ==================== HJÄLPMETODER ====================
-function escapeHTML(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
-}
+function escapeHTML(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-// Exponera globalt
 window.renderUI = renderUI;
 window.openNewTaskModal = openNewTaskModal;
 window.openEditModal = openEditModal;

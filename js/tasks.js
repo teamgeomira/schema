@@ -1,71 +1,43 @@
 /**
  * tasks.js
- * Affärslogik och globalt tillstånd för uppgifter.
- * Mönster: Centraliserat tillstånd med händelsesystem.
+ * Globalt tillstånd och affärslogik.
  */
-
-// ==================== GLOBALT TILLSTÅND ====================
 const TaskState = {
     tasks: [],
     currentView: 'today',
-    currentFilter: null,
     searchQuery: '',
     isLoading: true,
-    listeners: [] // Prenumeranter för reaktiv rendering
+    listeners: []
 };
 
-/**
- * Prenumerera på tillståndsändringar.
- */
 function subscribe(listener) {
     TaskState.listeners.push(listener);
-    return () => {
-        TaskState.listeners = TaskState.listeners.filter(l => l !== listener);
-    };
+    return () => { TaskState.listeners = TaskState.listeners.filter(l => l !== listener); };
 }
-
-/**
- * Meddela alla prenumeranter att tillståndet har ändrats.
- */
 function notifyStateChange() {
-    TaskState.listeners.forEach(listener => listener(TaskState));
+    TaskState.listeners.forEach(l => l(TaskState));
 }
 
-// ==================== UPPGIFTSHANTERING ====================
-
-/**
- * Ladda uppgifter från Firebase (med fallback till localStorage).
- */
 async function loadTasks() {
-    TaskState.isLoading = true;
-    notifyStateChange();
-
+    TaskState.isLoading = true; notifyStateChange();
     try {
         if (isOnline()) {
             const tasks = await fetchTasksFromFirebase();
             TaskState.tasks = tasks;
             saveTasksToLocalStorage(tasks);
-            // Synkronisera väntande ändringar
             await syncPendingChanges();
         } else {
             TaskState.tasks = loadTasksFromLocalStorage();
         }
-    } catch (error) {
-        console.warn('Använder lokal lagring:', error.message);
+    } catch(e) {
         TaskState.tasks = loadTasksFromLocalStorage();
     }
-
-    // Bearbeta automatiskt återkommande uppgifter
     TaskState.tasks = processRecurrences(TaskState.tasks);
     saveTasksToLocalStorage(TaskState.tasks);
-
-    TaskState.isLoading = false;
-    notifyStateChange();
+    rescheduleAllAlarms(TaskState.tasks);
+    TaskState.isLoading = false; notifyStateChange();
 }
 
-/**
- * Skapa en ny uppgift och spara i Firebase och localStorage.
- */
 async function addTask(taskData) {
     const task = {
         ...taskData,
@@ -75,228 +47,116 @@ async function addTask(taskData) {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         tags: parseTags(taskData.tagsInput || ''),
-        estimatedTime: parseInt(taskData.estimatedTime) || 30
+        estimatedTime: parseInt(taskData.estimatedTime) || 30,
+        alarmMinutes: taskData.alarmMinutes || 'none',
+        snoozeUntil: null
     };
-
-    // Ta bort temporärt fält
     delete task.tagsInput;
-
     try {
-        if (isOnline()) {
-            await createTaskInFirebase(task);
-        } else {
-            addPendingChange({ type: 'create', data: task });
-        }
-        TaskState.tasks.push(task);
-        saveTasksToLocalStorage(TaskState.tasks);
-        notifyStateChange();
-        return task;
-    } catch (error) {
-        console.error('Kunde inte skapa uppgift:', error);
-        // Spara lokalt som fallback
-        TaskState.tasks.push(task);
-        saveTasksToLocalStorage(TaskState.tasks);
-        addPendingChange({ type: 'create', data: task });
-        notifyStateChange();
-        return task;
-    }
-}
-
-/**
- * Uppdatera en befintlig uppgift.
- */
-async function updateTask(taskId, updates) {
-    const index = TaskState.tasks.findIndex(t => t.taskId === taskId);
-    if (index === -1) return;
-
-    const updatedTask = { ...TaskState.tasks[index], ...updates, updatedAt: new Date().toISOString() };
-    TaskState.tasks[index] = updatedTask;
+        if (isOnline()) await createTaskInFirebase(task);
+        else addPendingChange({ type:'create', data:task });
+    } catch(e) { addPendingChange({ type:'create', data:task }); }
+    TaskState.tasks.push(task);
     saveTasksToLocalStorage(TaskState.tasks);
-
-    try {
-        if (isOnline()) {
-            await updateTaskInFirebase(taskId, updates);
-        } else {
-            addPendingChange({ type: 'update', taskId, data: updates });
-        }
-    } catch (error) {
-        addPendingChange({ type: 'update', taskId, data: updates });
-    }
-
+    scheduleTaskAlarm(task);
     notifyStateChange();
-    return updatedTask;
+    return task;
 }
 
-/**
- * Ta bort en uppgift.
- */
+async function updateTask(taskId, updates) {
+    const idx = TaskState.tasks.findIndex(t => t.taskId === taskId);
+    if (idx === -1) return;
+    TaskState.tasks[idx] = { ...TaskState.tasks[idx], ...updates, updatedAt: new Date().toISOString() };
+    saveTasksToLocalStorage(TaskState.tasks);
+    try {
+        if (isOnline()) await updateTaskInFirebase(taskId, updates);
+        else addPendingChange({ type:'update', taskId, data:updates });
+    } catch(e) { addPendingChange({ type:'update', taskId, data:updates }); }
+    // uppdatera larm
+    const key = `alarm_${taskId}`;
+    if (alarmTimers[key]) { clearTimeout(alarmTimers[key]); delete alarmTimers[key]; }
+    scheduleTaskAlarm(TaskState.tasks[idx]);
+    notifyStateChange();
+}
+
 async function deleteTask(taskId) {
     TaskState.tasks = TaskState.tasks.filter(t => t.taskId !== taskId);
     saveTasksToLocalStorage(TaskState.tasks);
-
     try {
-        if (isOnline()) {
-            await deleteTaskFromFirebase(taskId);
-        } else {
-            addPendingChange({ type: 'delete', taskId });
-        }
-    } catch (error) {
-        addPendingChange({ type: 'delete', taskId });
-    }
-
+        if (isOnline()) await deleteTaskFromFirebase(taskId);
+        else addPendingChange({ type:'delete', taskId });
+    } catch(e) { addPendingChange({ type:'delete', taskId }); }
+    const key = `alarm_${taskId}`;
+    if (alarmTimers[key]) { clearTimeout(alarmTimers[key]); delete alarmTimers[key]; }
     notifyStateChange();
 }
 
-/**
- * Växla slutförd/ej slutförd för en uppgift.
- */
 async function toggleTaskCompletion(taskId) {
     const task = TaskState.tasks.find(t => t.taskId === taskId);
     if (!task) return;
-
     const now = new Date().toISOString();
-    const today = getTodayDate();
-
     if (task.completed) {
-        // Avmarkera
         await updateTask(taskId, { completed: false, completedDate: null });
     } else {
-        // Markera som slutförd
-        await updateTask(taskId, { completed: true, completedDate: today });
-
-        // Om uppgiften är återkommande, skapa nästa instans
+        await updateTask(taskId, { completed: true, completedDate: getTodayDate() });
         if (task.recurrence && task.recurrence !== 'none') {
-            const nextDate = getNextRecurrenceDate(task.dueDate, task.recurrence);
-            const newTaskData = {
-                ...task,
-                taskId: generateId(),
-                dueDate: nextDate,
-                completed: false,
-                completedDate: null,
-                createdAt: now,
-                updatedAt: now
-            };
-            delete newTaskData._score;
-
+            const next = getNextRecurrenceDate(task.dueDate, task.recurrence);
+            const newTask = { ...task, taskId: generateId(), dueDate: next, completed: false, completedDate: null, createdAt: now };
             try {
-                if (isOnline()) {
-                    await createTaskInFirebase(newTaskData);
-                } else {
-                    addPendingChange({ type: 'create', data: newTaskData });
-                }
-                TaskState.tasks.push(newTaskData);
-                saveTasksToLocalStorage(TaskState.tasks);
-            } catch (error) {
-                TaskState.tasks.push(newTaskData);
-                saveTasksToLocalStorage(TaskState.tasks);
-                addPendingChange({ type: 'create', data: newTaskData });
-            }
+                if (isOnline()) await createTaskInFirebase(newTask);
+                else addPendingChange({ type:'create', data:newTask });
+            } catch(e) { addPendingChange({ type:'create', data:newTask }); }
+            TaskState.tasks.push(newTask);
+            saveTasksToLocalStorage(TaskState.tasks);
+            scheduleTaskAlarm(newTask);
         }
     }
-
     notifyStateChange();
 }
 
-// ==================== BEARBETA ÅTERKOMMANDE UPPGIFTER ====================
-
-/**
- * Generera automatiskt instanser av återkommande uppgifter som har passerat.
- */
 function processRecurrences(tasks) {
     const today = getTodayDate();
-    const newTasks = [];
-    const processed = new Set();
-
-    for (const task of tasks) {
-        if (task.completed || !task.recurrence || task.recurrence === 'none') continue;
-        if (processed.has(task.taskId)) continue;
-        processed.add(task.taskId);
-
-        let currentDate = task.dueDate;
-        const nextDate = getNextRecurrenceDate(currentDate, task.recurrence);
-
-        // Om uppgiften är försenad och inte slutförd, flytta fram datumet
-        if (isOverdue(currentDate) && nextDate <= today) {
-            const updatedTask = { ...task, dueDate: nextDate, updatedAt: new Date().toISOString() };
-            const idx = tasks.findIndex(t => t.taskId === task.taskId);
-            if (idx !== -1) {
-                tasks[idx] = updatedTask;
-            }
+    tasks.forEach((task, i) => {
+        if (task.completed || !task.recurrence || task.recurrence === 'none') return;
+        if (isOverdue(task.dueDate)) {
+            const next = getNextRecurrenceDate(task.dueDate, task.recurrence);
+            if (next <= today) tasks[i] = { ...task, dueDate: next, updatedAt: new Date().toISOString() };
         }
-    }
-
+    });
     return tasks;
 }
 
-// ==================== SÖK OCH FILTER ====================
-
-/**
- * Filtrera uppgifter baserat på söktext.
- */
-function searchTasks(tasks, query) {
-    if (!query || query.trim() === '') return tasks;
-    const q = query.toLowerCase().trim();
-    return tasks.filter(task =>
-        task.title.toLowerCase().includes(q) ||
-        (task.description && task.description.toLowerCase().includes(q)) ||
-        (task.tags && task.tags.some(tag => tag.toLowerCase().includes(q))) ||
-        (task.category && task.category.toLowerCase().includes(q))
-    );
+function searchTasks(tasks, q) {
+    if (!q) return tasks;
+    q = q.toLowerCase();
+    return tasks.filter(t => t.title.toLowerCase().includes(q) || (t.description||'').toLowerCase().includes(q) || (t.tags||[]).some(tg => tg.includes(q)));
 }
 
-/**
- * Hämta bearbetade uppgifter för den aktuella vyn.
- */
 function getProcessedTasks() {
-    let tasks = [...TaskState.tasks];
-
-    // Applicera sökning
-    if (TaskState.searchQuery) {
-        tasks = searchTasks(tasks, TaskState.searchQuery);
-    }
-
-    // Beräkna poäng för sortering
-    tasks = tasks.map(t => ({ ...t, _score: calculateTaskScore(t) }));
-
+    let tasks = TaskState.tasks.map(t => ({...t, _score: calculateTaskScore(t)}));
+    if (TaskState.searchQuery) tasks = searchTasks(tasks, TaskState.searchQuery);
     return tasks;
 }
 
-// ==================== STATISTIK ====================
 function getStatistics() {
-    const tasks = TaskState.tasks;
+    const t = TaskState.tasks;
     const today = getTodayDate();
-
-    const total = tasks.length;
-    const completed = tasks.filter(t => t.completed).length;
-    const overdue = tasks.filter(t => isOverdue(t.dueDate) && !t.completed).length;
-    const efficiency = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    const high = tasks.filter(t => t.priority === 'alta' && !t.completed).length;
-    const medium = tasks.filter(t => t.priority === 'media' && !t.completed).length;
-    const low = tasks.filter(t => t.priority === 'baja' && !t.completed).length;
-
-    const todayTasks = tasks.filter(t => t.dueDate === today);
-    const todayCompleted = todayTasks.filter(t => t.completed).length;
-    const todayTotal = todayTasks.length;
-
+    const total = t.length, completed = t.filter(x => x.completed).length;
+    const overdue = t.filter(x => isOverdue(x.dueDate) && !x.completed).length;
+    const eff = total ? Math.round((completed/total)*100) : 0;
     return {
-        total, completed, overdue, efficiency,
-        high, medium, low,
-        todayCompleted, todayTotal
+        total, completed, overdue, efficiency: eff,
+        high: t.filter(x => x.priority==='alta' && !x.completed).length,
+        medium: t.filter(x => x.priority==='media' && !x.completed).length,
+        low: t.filter(x => x.priority==='baja' && !x.completed).length,
+        todayCompleted: t.filter(x => x.completed && x.completedDate===today).length,
+        todayTotal: t.filter(x => x.dueDate===today).length
     };
 }
 
-// ==================== PARSA TAGGS ====================
-function parseTags(tagsInput) {
-    if (!tagsInput || typeof tagsInput !== 'string') return [];
-    return tagsInput
-        .split(',')
-        .map(t => t.trim())
-        .filter(t => t.length > 0)
-        .map(t => t.toLowerCase().replace(/\s+/g, '-'));
-}
+function parseTags(input) { return input ? input.split(',').map(s=>s.trim()).filter(Boolean) : []; }
 
-// Exponera globalt
+// Global exponering
 window.TaskState = TaskState;
 window.loadTasks = loadTasks;
 window.addTask = addTask;

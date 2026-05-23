@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TaskFlow — Smart uppgiftshantering</title>
+    <title>TaskFlow — Smart uppgiftshantering med larm</title>
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -274,6 +274,23 @@
                     </div>
                 </div>
 
+                <!-- LARM -->
+                <div class="form-group">
+                    <label for="taskAlarm">
+                        <i class="fa-solid fa-bell"></i> Påminnelse / Alarm
+                    </label>
+                    <select id="taskAlarm">
+                        <option value="none">Ingen påminnelse</option>
+                        <option value="0">Vid deadline</option>
+                        <option value="5">5 minuter innan</option>
+                        <option value="15" selected>15 minuter innan</option>
+                        <option value="30">30 minuter innan</option>
+                        <option value="60">1 timme innan</option>
+                        <option value="120">2 timmar innan</option>
+                        <option value="1440">1 dag innan</option>
+                    </select>
+                </div>
+
                 <div class="form-group">
                     <label for="taskTags">Taggar (komma-separerade)</label>
                     <input type="text" id="taskTags" placeholder="t.ex. viktigt, snabbt, projektX">
@@ -295,6 +312,45 @@
         </div>
     </div>
 
+    <!-- ========== MODAL: TILLSTÅND FÖR NOTISER ========== -->
+    <div class="modal-overlay" id="notificationPermissionModal">
+        <div class="modal" style="max-width: 420px; text-align: center;">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-bell"></i> Notifikationer</h2>
+            </div>
+            <div style="padding: 24px;">
+                <i class="fa-solid fa-bell" style="font-size: 3rem; color: var(--accent-yellow); margin-bottom: 16px;"></i>
+                <p style="margin-bottom: 16px; color: var(--text-secondary);">
+                    TaskFlow vill skicka påminnelser när dina uppgifter närmar sig.
+                </p>
+                <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 20px;">
+                    Du kan när som helst ändra detta i webbläsarens inställningar.
+                </p>
+                <div style="display: flex; gap: 10px; justify-content: center;">
+                    <button class="btn-secondary" onclick="closeNotificationModal()">Inte nu</button>
+                    <button class="btn-primary" onclick="requestNotificationPermission()">
+                        <i class="fa-solid fa-check"></i> Tillåt
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== POPUP FÖR AKTIVA LARM (ÖVERFÖRSENADE) ========== -->
+    <div class="alert-popup-overlay" id="alertPopupOverlay">
+        <div class="alert-popup">
+            <div class="alert-popup-header">
+                <i class="fa-solid fa-exclamation-triangle"></i>
+                <span>Uppgift försenad!</span>
+            </div>
+            <div class="alert-popup-body" id="alertPopupBody"></div>
+            <div class="alert-popup-actions">
+                <button class="btn-snooze" id="btnSnoozeAlarm">⏳ Skjut upp 15 min</button>
+                <button class="btn-dismiss" id="btnDismissAlarm">✅ Klar / Avfärda</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ========== TOAST / NOTIFIERING ========== -->
     <div class="toast-container" id="toastContainer"></div>
 
@@ -303,7 +359,6 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getDatabase, ref, set, get, update, remove, onValue, off } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
-
         window.FirebaseModules = { initializeApp, getDatabase, ref, set, get, update, remove, onValue, off };
     </script>
 
