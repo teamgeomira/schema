@@ -37,7 +37,8 @@ function closeNotificationModal() {
 }
 async function requestNotificationPermission() {
     closeNotificationModal();
-    const granted = await window.requestNotificationPermission?.() || (await Notification.requestPermission() === 'granted');
+    // Rättat: anropade tidigare sig själv i en oändlig loop (RangeError)
+    const granted = ('Notification' in window) && (await Notification.requestPermission()) === 'granted';
     if (granted) {
         showToast('Notifikationer på!', 'success');
         rescheduleAllAlarms(TaskState.tasks);

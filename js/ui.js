@@ -129,7 +129,7 @@ function renderCards(tasks) {
                     ${t.dueTime ? `<span class="task-meta-item"><i class="fa-solid fa-clock"></i> ${t.dueTime}</span>` : ''}
                     ${alarmHTML}
                     ${t.estimatedTime ? `<span class="task-meta-item"><i class="fa-solid fa-hourglass-half"></i> ${t.estimatedTime}min</span>` : ''}
-                    ${(t.tags||[]).map(tg => `<span class="tag-chip">#${tg}</span>`).join('')}
+                    ${(t.tags||[]).map(tg => `<span class="tag-chip">#${escapeHTML(tg)}</span>`).join('')}
                     ${t._score !== undefined ? `<span class="task-score">⚡${t._score}</span>` : ''}
                 </div>
             </div>
@@ -226,7 +226,7 @@ async function confirmDeleteTask(taskId) {
 function showToast(msg, type='info') {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `<i class="fa-solid ${type==='success'?'fa-circle-check':type==='error'?'fa-circle-exclamation':'fa-circle-info'}"></i> ${msg}`;
+    toast.innerHTML = `<i class="fa-solid ${type==='success'?'fa-circle-check':type==='error'?'fa-circle-exclamation':'fa-circle-info'}"></i> ${escapeHTML(msg)}`;
     DOM.toastContainer.appendChild(toast);
     setTimeout(() => toast.remove(), 3000);
 }
